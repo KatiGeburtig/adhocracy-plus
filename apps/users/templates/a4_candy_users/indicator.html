@@ -34,6 +34,7 @@
             {% endif %}
             <a class="dropdown-item" href="{% url 'userdashboard-overview' %}">{% translate 'My Overview' %}</a>
             <a class="dropdown-item" href="{% url 'account' %}">{% translate "Account Settings" %}</a>
+            <a class="dropdown-item" href="{% url 'converter' %}">{% translate "File Converter" %}</a>
             {% for organisation in request.user.organisations %}
                 <a class="dropdown-item"
                    href="{% url 'a4dashboard:project-list' organisation_slug=organisation.slug %}">
