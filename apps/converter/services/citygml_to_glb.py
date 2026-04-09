@@ -7,17 +7,21 @@ import xml.etree.ElementTree as ET
 
 # Numerische Verarbeitung (Vertices, Indices)
 import numpy as np
+import os
 
 # GLTF/GLB Erstellung
 from pygltflib import (
     GLTF2, Scene, Node, Mesh, Primitive,
-    Buffer, BufferView, Accessor, Asset
+    Buffer, BufferView, Accessor,
+    Asset, Material, PbrMetallicRoughness,
+    Image, Texture
 )
 
 # XML Namespaces für CityGML und GML
 GML_VERSION = "{http://www.opengis.net/gml/3.2}"
 CGML_BLDG = "{http://www.opengis.net/citygml/building/2.0}"
 CGML_VERSION = "{http://www.opengis.net/citygml/2.0}"
+APP_NS = "{http://www.opengis.net/citygml/appearance/2.0}"
 
 
 # =====================================================
@@ -109,7 +113,7 @@ def _extract_lods(root):
 
 
 # =====================================================
-# SEMANTIK EXTRAKTION
+# SEMANTIK AND MATERIAL EXTRAKTION
 # =====================================================
 
 def _extract_semantics(root):
@@ -163,6 +167,56 @@ def _extract_semantics(root):
     return semantics
 
 
+def _extract_materials(root, base_path):
+    """
+    Extrahiert die Materialien
+    
+    """
+    materials = []
+    images = []
+    textures = []
+
+    # default fallback
+    default_mat = Material(
+        pbrMetallicRoughness=PbrMetallicRoughness(
+            baseColorFactor=[0.8, 0.8, 0.8, 1.0]
+        )
+    )
+    materials.append(default_mat)
+
+    for app in root.findall(f".//{APP_NS}Appearance"):
+
+        # COLORS
+        for mat in app.findall(f".//{APP_NS}X3DMaterial"):
+            col = mat.find(f"{APP_NS}diffuseColor")
+            if col is not None:
+                rgb = list(map(float, col.text.split()))
+                materials.append(Material(
+                    pbrMetallicRoughness=PbrMetallicRoughness(
+                        baseColorFactor=[rgb[0], rgb[1], rgb[2], 1.0]
+                    )
+                ))
+
+        # TEXTURES
+        for tex in app.findall(f".//{APP_NS}ParameterizedTexture"):
+            img = tex.find(f"{APP_NS}imageURI")
+            if img is None:
+                continue
+
+            uri = img.text.strip()
+            full_path = os.path.join(base_path, uri)
+
+            images.append(Image(uri=uri))
+            textures.append(Texture(source=len(images)-1))
+
+            materials.append(Material(
+                pbrMetallicRoughness=PbrMetallicRoughness(
+                    baseColorTexture={"index": len(textures)-1}
+                )
+            ))
+
+    return materials, images, textures
+
 # =====================================================
 # CITYGML → GLB
 # =====================================================
@@ -182,6 +236,7 @@ def convert_citygml_to_glb(input_file, output_file):
     # XML laden
     tree = ET.parse(input_file)
     root = tree.getroot()
+    base_path = os.path.dirname(input_file)
 
     # Polygone extrahieren
     polygons = _extract_polygons(root)
@@ -227,7 +282,7 @@ def convert_citygml_to_glb(input_file, output_file):
         buffer=0,
         byteOffset=0,
         byteLength=len(vertex_bytes),
-        target=34962  # ARRAY_BUFFER
+        target=34962  # ARRAY_BUFFER from WEBGL
     )
 
     # Index Buffer
@@ -235,7 +290,7 @@ def convert_citygml_to_glb(input_file, output_file):
         buffer=0,
         byteOffset=len(vertex_bytes),
         byteLength=len(index_bytes),
-        target=34963  # ELEMENT_ARRAY_BUFFER
+        target=34963  # ELEMENT_ARRAY_BUFFER from WEBGL
     )
 
     # Vertex Accessor
@@ -251,7 +306,7 @@ def convert_citygml_to_glb(input_file, output_file):
     # Index Accessor
     accessor_indices = Accessor(
         bufferView=1,
-        componentType=5125,  # UNSIGNED_INT
+        componentType=5125,  # UINT
         count=len(indices),
         type="SCALAR"
     )
@@ -269,7 +324,8 @@ def convert_citygml_to_glb(input_file, output_file):
     # Zusatzinformationen (nicht in Geometrie)
     lods = _extract_lods(root)
     semantics = _extract_semantics(root)
-
+    materials, images, textures = _extract_materials(root, base_path)
+    
     extras = {
         "lods": lods,
         "semantics": semantics
